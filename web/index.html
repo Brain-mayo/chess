@@ -188,16 +188,110 @@ function greedyMove(game) {
 // made each bot move take about 20 seconds. chess.js is pinned to 1.4.0 above
 // so these internals can't change under us.
 
+// ---- Better evaluation: piece-square tables (same numbers as chess_bot.py) ----
+// Scores are in centipawns: 100 = one pawn.
+const CENTIPAWNS = { p: 100, n: 320, b: 330, r: 500, q: 900, k: 0 };
+
+// Drawn from White's side: first row = rank 8, last row = rank 1.
+const TABLES = {
+  p: [
+     0,  0,  0,  0,  0,  0,  0,  0,
+    50, 50, 50, 50, 50, 50, 50, 50,
+    10, 10, 20, 30, 30, 20, 10, 10,
+     5,  5, 10, 25, 25, 10,  5,  5,
+     0,  0,  0, 20, 20,  0,  0,  0,
+     5, -5,-10,  0,  0,-10, -5,  5,
+     5, 10, 10,-20,-20, 10, 10,  5,
+     0,  0,  0,  0,  0,  0,  0,  0,
+  ],
+  n: [
+   -50,-40,-30,-30,-30,-30,-40,-50,
+   -40,-20,  0,  0,  0,  0,-20,-40,
+   -30,  0, 10, 15, 15, 10,  0,-30,
+   -30,  5, 15, 20, 20, 15,  5,-30,
+   -30,  0, 15, 20, 20, 15,  0,-30,
+   -30,  5, 10, 15, 15, 10,  5,-30,
+   -40,-20,  0,  5,  5,  0,-20,-40,
+   -50,-40,-30,-30,-30,-30,-40,-50,
+  ],
+  b: [
+   -20,-10,-10,-10,-10,-10,-10,-20,
+   -10,  0,  0,  0,  0,  0,  0,-10,
+   -10,  0,  5, 10, 10,  5,  0,-10,
+   -10,  5,  5, 10, 10,  5,  5,-10,
+   -10,  0, 10, 10, 10, 10,  0,-10,
+   -10, 10, 10, 10, 10, 10, 10,-10,
+   -10,  5,  0,  0,  0,  0,  5,-10,
+   -20,-10,-10,-10,-10,-10,-10,-20,
+  ],
+  r: [
+     0,  0,  0,  0,  0,  0,  0,  0,
+     5, 10, 10, 10, 10, 10, 10,  5,
+    -5,  0,  0,  0,  0,  0,  0, -5,
+    -5,  0,  0,  0,  0,  0,  0, -5,
+    -5,  0,  0,  0,  0,  0,  0, -5,
+    -5,  0,  0,  0,  0,  0,  0, -5,
+    -5,  0,  0,  0,  0,  0,  0, -5,
+     0,  0,  0,  5,  5,  0,  0,  0,
+  ],
+  q: [
+   -20,-10,-10, -5, -5,-10,-10,-20,
+   -10,  0,  0,  0,  0,  0,  0,-10,
+   -10,  0,  5,  5,  5,  5,  0,-10,
+    -5,  0,  5,  5,  5,  5,  0, -5,
+     0,  0,  5,  5,  5,  5,  0, -5,
+   -10,  5,  5,  5,  5,  5,  0,-10,
+   -10,  0,  5,  0,  0,  0,  0,-10,
+   -20,-10,-10, -5, -5,-10,-10,-20,
+  ],
+  k: [   // middlegame: stay castled
+   -30,-40,-40,-50,-50,-40,-40,-30,
+   -30,-40,-40,-50,-50,-40,-40,-30,
+   -30,-40,-40,-50,-50,-40,-40,-30,
+   -30,-40,-40,-50,-50,-40,-40,-30,
+   -20,-30,-30,-40,-40,-30,-30,-20,
+   -10,-20,-20,-20,-20,-20,-20,-10,
+    20, 20,  0,  0,  0,  0, 20, 20,
+    20, 30, 10,  0,  0, 10, 30, 20,
+  ],
+};
+const KING_ENDGAME_TABLE = [   // endgame: king walks to the center
+   -50,-40,-30,-20,-20,-30,-40,-50,
+   -30,-20,-10,  0,  0,-10,-20,-30,
+   -30,-10, 20, 30, 30, 20,-10,-30,
+   -30,-10, 30, 40, 40, 30,-10,-30,
+   -30,-10, 30, 40, 40, 30,-10,-30,
+   -30,-10, 20, 30, 30, 20,-10,-30,
+   -30,-30,  0,  0,  0,  0,-30,-30,
+   -50,-30,-30,-30,-30,-30,-30,-50,
+];
+
 // Scores the board from White's point of view: positive is good for White.
+// chess.js stores the board in 128 slots (a8 = 0, h8 = 7, a1 = 112);
+// slot >> 4 is the row from the top and slot & 15 is the file.
 function evaluate(game, moves) {
   if (moves.length === 0) {
-    if (game.inCheck()) return game.turn() === "w" ? -10000 : 10000;  // checkmate
-    return 0;                                                        // stalemate
+    if (game.inCheck()) return game.turn() === "w" ? -100000 : 100000;  // checkmate
+    return 0;                                                          // stalemate
   }
-  let score = 0;
+  // Endgame = no queens left, or little material besides pawns
+  let queens = 0, material = 0;
   for (const piece of game._board) {
     if (!piece) continue;
-    const v = PIECE_VALUES[piece.type];
+    if (piece.type === "q") queens++;
+    if (piece.type !== "p" && piece.type !== "k") material += CENTIPAWNS[piece.type];
+  }
+  const endgame = queens === 0 || material <= 1300;
+
+  let score = 0;
+  for (let slot = 0; slot < 128; slot++) {
+    const piece = game._board[slot];
+    if (!piece) continue;
+    const row = slot >> 4, file = slot & 15;
+    // Tables are drawn from White's side, so Black reads them upside down
+    const index = piece.color === "w" ? row * 8 + file : (7 - row) * 8 + file;
+    const table = piece.type === "k" && endgame ? KING_ENDGAME_TABLE : TABLES[piece.type];
+    const v = CENTIPAWNS[piece.type] + table[index];
     score += piece.color === "w" ? v : -v;
   }
   return score;
