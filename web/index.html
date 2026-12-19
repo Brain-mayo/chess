@@ -3,17 +3,16 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Chess Bot</title>
+<title>Chess Move Helper</title>
 <style>
   :root {
     --bg: #f4f1ea;
     --ink: #2b2622;
     --muted: #7a7068;
-    --light: #eedcb3;
-    --dark: #b58863;
+    --line: #e4ddd2;
     --accent: #3f6e4f;
-    --sel: #f5d76e;
-    --last: rgba(155, 199, 0, 0.45);
+    --accent-soft: #eef5f0;
+    --warn: #b3412e;
   }
   * { box-sizing: border-box; }
   body {
@@ -26,118 +25,113 @@
     justify-content: center;
     padding: 24px 16px;
   }
-  main { width: 100%; max-width: 980px; }
+  main { width: 100%; max-width: 640px; }
   h1 { margin: 0 0 4px; font-size: 28px; }
   .sub { margin: 0 0 20px; color: var(--muted); }
-  .layout { display: flex; gap: 28px; flex-wrap: wrap; align-items: flex-start; }
-
-  .board {
-    width: min(92vw, 560px);
-    aspect-ratio: 1;
-    display: grid;
-    grid-template-columns: repeat(8, 1fr);
-    border: 6px solid #5c4433;
-    border-radius: 4px;
-    box-shadow: 0 8px 24px rgba(0,0,0,.18);
-    user-select: none;
-  }
-  .sq {
-    position: relative;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    font-size: min(9vw, 54px);
-    line-height: 1;
-    cursor: pointer;
-  }
-  .sq.light { background: var(--light); }
-  .sq.dark  { background: var(--dark); }
-  .sq.last::before { content: ""; position: absolute; inset: 0; background: var(--last); }
-  .sq.sel::before  { content: ""; position: absolute; inset: 0; background: var(--sel); opacity: .8; }
-  .sq.check::before { content: ""; position: absolute; inset: 0;
-    background: radial-gradient(circle, rgba(220,30,30,.85) 0%, rgba(220,30,30,0) 70%); }
-  .sq.target::after {
-    content: ""; position: absolute; width: 30%; height: 30%;
-    border-radius: 50%; background: rgba(0,0,0,.22);
-  }
-  .sq.target.capture::after {
-    width: 88%; height: 88%; background: none;
-    border: 5px solid rgba(0,0,0,.22);
-  }
-  .piece { position: relative; z-index: 1; font-variant-emoji: text; }
-  .piece.w { color: #fff; text-shadow: 0 0 2px #000, 0 0 1px #000, 0 1px 1px #000; }
-  .piece.b { color: #1d1a17; text-shadow: 0 0 1px rgba(255,255,255,.4); }
-  .coord { position: absolute; font-size: 11px; font-weight: 600; opacity: .75; z-index: 1; }
-  .coord.file { right: 4px; bottom: 2px; }
-  .coord.rank { left: 4px; top: 2px; }
-  .sq.light .coord { color: var(--dark); }
-  .sq.dark .coord { color: var(--light); }
-
-  .panel { flex: 1; min-width: 260px; }
   .card {
     background: #fff; border-radius: 10px; padding: 16px 18px;
     box-shadow: 0 1px 4px rgba(0,0,0,.08); margin-bottom: 16px;
   }
   .card h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em;
     color: var(--muted); margin: 0 0 10px; }
-  .bots { display: flex; flex-direction: column; gap: 8px; }
-  .bots label {
-    display: flex; gap: 10px; align-items: flex-start; padding: 8px 10px;
-    border: 1px solid #e4ddd2; border-radius: 8px; cursor: pointer;
+
+  .settings { display: flex; gap: 24px; flex-wrap: wrap; }
+  .settings > div { flex: 1; min-width: 220px; }
+  .choice { display: flex; gap: 8px; flex-wrap: wrap; }
+  .choice label {
+    padding: 6px 12px; border: 1px solid var(--line); border-radius: 8px; cursor: pointer;
   }
-  .bots label:has(input:checked) { border-color: var(--accent); background: #eef5f0; }
-  .bots input { margin-top: 4px; accent-color: var(--accent); }
-  .bots small { display: block; color: var(--muted); }
+  .choice label:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); font-weight: 600; }
+  .choice input { position: absolute; opacity: 0; pointer-events: none; }
+
+  #turn { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 0 0 6px; }
+  #headline { font-size: 26px; font-weight: 700; margin: 0; line-height: 1.25; }
+  #detail { margin: 4px 0 0; color: var(--muted); }
+  .you-card { border-left: 6px solid var(--accent); }
+  .them-card { border-left: 6px solid #c9bfae; }
+  .over-card { border-left: 6px solid var(--warn); }
+
+  .row { display: flex; gap: 8px; margin-top: 14px; flex-wrap: wrap; }
+  input[type="text"] {
+    flex: 1; min-width: 160px; font: inherit; padding: 10px 12px;
+    border: 1px solid #cfc6b8; border-radius: 8px;
+  }
+  input[type="text"]:focus { outline: 2px solid var(--accent); border-color: transparent; }
   button {
     font: inherit; font-weight: 600; padding: 10px 16px; border-radius: 8px;
-    border: none; background: var(--accent); color: #fff; cursor: pointer; width: 100%;
+    border: none; background: var(--accent); color: #fff; cursor: pointer;
   }
   button:hover { filter: brightness(1.08); }
-  #status { font-size: 18px; font-weight: 600; margin: 0; }
-  #status.thinking::after { content: " …"; }
-  #moves {
-    margin: 0; padding: 0; list-style: none; max-height: 220px; overflow-y: auto;
-    font-variant-numeric: tabular-nums; columns: 2;
+  button.secondary { background: #fff; color: var(--ink); border: 1px solid #cfc6b8; }
+  button:disabled { opacity: .45; cursor: default; filter: none; }
+  #error { color: var(--warn); margin: 8px 0 0; min-height: 1.5em; font-size: 14px; }
+  .hint { font-size: 13px; color: var(--muted); margin: 6px 0 0; }
+
+  #moves { margin: 0; padding: 0; list-style: none; }
+  #moves li {
+    display: flex; gap: 10px; padding: 6px 0; border-bottom: 1px solid var(--line);
   }
-  #moves li { padding: 1px 0; }
-  #moves .n { color: var(--muted); display: inline-block; width: 2.2em; }
-  .note { font-size: 13px; color: var(--muted); margin: 8px 0 0; }
+  #moves li:last-child { border-bottom: none; }
+  #moves .n { color: var(--muted); width: 2.2em; flex-shrink: 0; font-variant-numeric: tabular-nums; }
+  #moves .who { width: 6.5em; flex-shrink: 0; font-weight: 600; }
+  #moves .who.you { color: var(--accent); }
+  #moves .san { margin-left: auto; color: var(--muted); font-family: ui-monospace, Consolas, monospace; }
+  #empty { color: var(--muted); margin: 0; }
+  .captured { display: flex; flex-direction: column; gap: 4px; margin-top: 12px; font-size: 14px; }
+  .captured span { color: var(--muted); }
 </style>
 </head>
 <body>
 <main>
-  <h1>Chess Bot</h1>
-  <p class="sub">You play White. Click a piece, then click where it should go.</p>
+  <h1>Chess Move Helper</h1>
+  <p class="sub">Type in your opponent's moves and the bot tells you what to play next.</p>
 
-  <div class="layout">
-    <div id="board" class="board" aria-label="Chess board"></div>
-
-    <div class="panel">
-      <div class="card">
-        <p id="status">Your move</p>
-      </div>
-
-      <div class="card">
-        <h2>Opponent</h2>
-        <div class="bots">
-          <label><input type="radio" name="bot" value="random">
-            <span>Random bot<small>Plays any legal move.</small></span></label>
-          <label><input type="radio" name="bot" value="greedy">
-            <span>Greedy bot<small>Grabs checkmates, captures and promotions.</small></span></label>
-          <label><input type="radio" name="bot" value="minimax" checked>
-            <span>Minimax bot<small>Looks 3 moves ahead.</small></span></label>
+  <div class="card">
+    <div class="settings">
+      <div>
+        <h2>You play</h2>
+        <div class="choice" id="colorChoice">
+          <label><input type="radio" name="color" value="w" checked>White</label>
+          <label><input type="radio" name="color" value="b">Black</label>
         </div>
-        <p class="note">You can switch bots in the middle of a game.</p>
       </div>
+      <div>
+        <h2>Bot</h2>
+        <div class="choice">
+          <label title="Plays any legal move"><input type="radio" name="bot" value="random">Random</label>
+          <label title="Grabs checkmates, captures and promotions"><input type="radio" name="bot" value="greedy">Greedy</label>
+          <label title="Looks 3 moves ahead"><input type="radio" name="bot" value="minimax" checked>Minimax</label>
+        </div>
+      </div>
+    </div>
+    <p class="hint">Changing your color starts a new game.</p>
+  </div>
 
-      <div class="card">
-        <button id="newGame">New game</button>
-      </div>
+  <div class="card" id="mainCard">
+    <p id="turn"></p>
+    <p id="headline"></p>
+    <p id="detail"></p>
 
-      <div class="card">
-        <h2>Moves</h2>
-        <ol id="moves"></ol>
-      </div>
+    <div class="row" id="suggestRow">
+      <button id="playSuggestion">I played this move</button>
+    </div>
+
+    <form class="row" id="moveForm" autocomplete="off">
+      <input type="text" id="moveInput" placeholder="e.g. e5, Nf6, O-O or e7e5">
+      <button type="submit" id="addBtn">Add move</button>
+    </form>
+    <p id="error"></p>
+    <p class="hint" id="inputHint"></p>
+  </div>
+
+  <div class="card">
+    <h2>Moves so far</h2>
+    <p id="empty">No moves yet.</p>
+    <ol id="moves"></ol>
+    <div class="captured" id="captured"></div>
+    <div class="row">
+      <button class="secondary" id="undoBtn">Undo last move</button>
+      <button class="secondary" id="newGame">New game</button>
     </div>
   </div>
 </main>
@@ -258,141 +252,176 @@ function minimaxMove(game, depth = 3) {
 
 const BOTS = { random: randomMove, greedy: greedyMove, minimax: minimaxMove };
 
-// ---------------- The board on screen ----------------
+// ---------------- Describing moves in plain words ----------------
 
-const GLYPHS = { k: "♚", q: "♛", r: "♜", b: "♝", n: "♞", p: "♟" };
-const FILES = "abcdefgh";
+const NAMES = { p: "pawn", n: "knight", b: "bishop", r: "rook", q: "queen", k: "king" };
+const cap = s => s[0].toUpperCase() + s.slice(1);
 
-const game = new Chess();
-const boardEl = document.getElementById("board");
-const statusEl = document.getElementById("status");
-const movesEl = document.getElementById("moves");
-
-let selected = null;      // square of the piece the player picked
-let lastMove = null;      // { from, to } to highlight
-let thinking = false;
-
-function render() {
-  const grid = game.board();                       // rank 8 first, file a first
-  const targets = selected
-    ? game.moves({ square: selected, verbose: true })
-    : [];
-  const checkSquare = game.inCheck() ? findKing(game.turn()) : null;
-
-  boardEl.innerHTML = "";
-  for (let r = 0; r < 8; r++) {
-    for (let f = 0; f < 8; f++) {
-      const sq = FILES[f] + (8 - r);
-      const el = document.createElement("div");
-      el.className = "sq " + ((r + f) % 2 === 0 ? "light" : "dark");
-      el.dataset.square = sq;
-
-      if (lastMove && (sq === lastMove.from || sq === lastMove.to)) el.classList.add("last");
-      if (sq === selected) el.classList.add("sel");
-      if (sq === checkSquare) el.classList.add("check");
-      const t = targets.find(m => m.to === sq);
-      if (t) el.classList.add("target", ...(t.captured ? ["capture"] : []));
-
-      const piece = grid[r][f];
-      if (piece) {
-        const p = document.createElement("span");
-        p.className = "piece " + piece.color;
-        p.textContent = GLYPHS[piece.type] + "︎";
-        el.appendChild(p);
-      }
-      if (f === 0) el.insertAdjacentHTML("beforeend", `<span class="coord rank">${8 - r}</span>`);
-      if (r === 7) el.insertAdjacentHTML("beforeend", `<span class="coord file">${FILES[f]}</span>`);
-      boardEl.appendChild(el);
-    }
-  }
-  renderMoves();
-  renderStatus();
+function describe(m) {
+  if (m.flags.includes("k")) return `Castle kingside (king ${m.from} → ${m.to})`;
+  if (m.flags.includes("q")) return `Castle queenside (king ${m.from} → ${m.to})`;
+  let text = `${cap(NAMES[m.piece])} ${m.from} → ${m.to}`;
+  if (m.captured) text += `, takes ${NAMES[m.captured]}`;
+  if (m.flags.includes("e")) text += " (en passant)";
+  if (m.promotion) text += `, becomes a ${NAMES[m.promotion]}`;
+  if (m.san.endsWith("#")) text += ", checkmate!";
+  else if (m.san.endsWith("+")) text += ", check";
+  return text;
 }
 
-function findKing(color) {
-  for (const row of game.board())
-    for (const p of row)
-      if (p && p.type === "k" && p.color === color) return p.square;
+// ---------------- The page ----------------
+
+const game = new Chess();
+const $ = id => document.getElementById(id);
+let myColor = "w";
+let suggestion = null;
+let thinking = false;
+
+const myTurn = () => game.turn() === myColor;
+const botName = () => document.querySelector('input[name="bot"]:checked').value;
+
+// Accepts e5, Nf3, nf3, O-O, 0-0, e7e5, e7-e5, e7e8q
+function parseMove(text) {
+  const t = text.trim().replace(/0/g, "O");
+  if (!t) return null;
+  const coords = t.match(/^([a-h][1-8])\s*-?\s*([a-h][1-8])\s*=?([qrbn])?$/i);
+  const tries = [];
+  if (coords) tries.push({ from: coords[1].toLowerCase(), to: coords[2].toLowerCase(),
+                           promotion: (coords[3] || "q").toLowerCase() });
+  tries.push(t);
+  if (/^[nbrqk]/.test(t)) tries.push(t[0].toUpperCase() + t.slice(1));  // nf3 -> Nf3
+  for (const attempt of tries) {
+    try { return game.move(attempt); } catch { /* try the next way of reading it */ }
+  }
   return null;
 }
 
-function renderMoves() {
-  const hist = game.history();
-  movesEl.innerHTML = "";
-  for (let i = 0; i < hist.length; i += 2) {
-    const li = document.createElement("li");
-    li.innerHTML = `<span class="n">${i / 2 + 1}.</span>${hist[i]} ${hist[i + 1] ?? ""}`;
-    movesEl.appendChild(li);
-  }
-  movesEl.scrollTop = movesEl.scrollHeight;
+function gameOverText() {
+  if (game.isCheckmate()) return game.turn() === myColor ? "Checkmate. Your opponent wins." : "Checkmate! You win.";
+  if (game.isStalemate()) return "Stalemate. It's a draw.";
+  if (game.isInsufficientMaterial()) return "Draw: not enough pieces left to checkmate.";
+  if (game.isThreefoldRepetition()) return "Draw by repetition.";
+  if (game.isDraw()) return "Draw (50-move rule).";
+  return null;
 }
 
-function renderStatus() {
-  statusEl.classList.toggle("thinking", thinking);
-  if (game.isCheckmate()) {
-    statusEl.textContent = game.turn() === "w" ? "Checkmate. The bot wins." : "Checkmate! You win.";
-  } else if (game.isStalemate()) {
-    statusEl.textContent = "Stalemate. It's a draw.";
-  } else if (game.isInsufficientMaterial()) {
-    statusEl.textContent = "Draw: not enough pieces left to checkmate.";
-  } else if (game.isThreefoldRepetition()) {
-    statusEl.textContent = "Draw by repetition.";
-  } else if (game.isDraw()) {
-    statusEl.textContent = "Draw (50-move rule).";
-  } else if (thinking) {
-    statusEl.textContent = "Bot is thinking";
-  } else {
-    statusEl.textContent = game.inCheck() ? "You're in check. Your move." : "Your move";
-  }
-}
+function render() {
+  const over = gameOverText();
+  const card = $("mainCard");
+  card.className = "card " + (over ? "over-card" : myTurn() ? "you-card" : "them-card");
+  $("error").textContent = "";
 
-boardEl.addEventListener("click", e => {
-  const sqEl = e.target.closest(".sq");
-  if (!sqEl || thinking || game.isGameOver() || game.turn() !== "w") return;
-  const sq = sqEl.dataset.square;
-  const piece = game.get(sq);
-
-  if (selected) {
-    const legal = game.moves({ square: selected, verbose: true }).filter(m => m.to === sq);
-    if (legal.length) {
-      // Pawns that reach the last rank always become a queen
-      const m = legal.find(x => x.promotion === "q") ?? legal[0];
-      play(game, m);
-      lastMove = { from: m.from, to: m.to };
-      selected = null;
-      render();
-      botTurn();
-      return;
+  if (over) {
+    $("turn").textContent = "Game over";
+    $("headline").textContent = over;
+    $("detail").textContent = "Press New game to play again.";
+  } else if (myTurn()) {
+    $("turn").textContent = "Your move";
+    if (thinking) {
+      $("headline").textContent = "Thinking…";
+      $("detail").textContent = "";
+    } else {
+      $("headline").textContent = describe(suggestion);
+      $("detail").textContent = `In chess notation: ${suggestion.san}`;
     }
+  } else {
+    $("turn").textContent = "Opponent's move";
+    $("headline").textContent = "What did your opponent play?";
+    $("detail").textContent = "Type their move below.";
   }
-  selected = piece && piece.color === "w" && sq !== selected ? sq : null;
-  render();
-});
 
-function botTurn() {
-  if (game.isGameOver()) return;
+  $("suggestRow").style.display = !over && myTurn() ? "" : "none";
+  $("playSuggestion").disabled = thinking;
+  $("moveForm").style.display = over ? "none" : "";
+  $("moveInput").placeholder = myTurn() ? "Played something else? Type it here" : "e.g. e5, Nf6, O-O or e7e5";
+  $("inputHint").textContent = over ? "" :
+    "Type moves like e4, Nf3, Bxc4, O-O, or from-square and to-square like g1f3.";
+  $("undoBtn").disabled = game.history().length === 0 || thinking;
+
+  renderMoves();
+}
+
+function renderMoves() {
+  const hist = game.history({ verbose: true });
+  $("empty").style.display = hist.length ? "none" : "";
+  $("moves").innerHTML = "";
+  hist.forEach((m, i) => {
+    const mine = m.color === myColor;
+    const li = document.createElement("li");
+    li.innerHTML = `<span class="n">${Math.floor(i / 2) + 1}.</span>` +
+      `<span class="who ${mine ? "you" : ""}">${mine ? "You" : "Opponent"}</span>` +
+      `<span></span><span class="san"></span>`;
+    li.children[2].textContent = describe(m);
+    li.children[3].textContent = m.san;
+    $("moves").appendChild(li);
+  });
+
+  // Pieces each side has taken
+  const taken = { you: [], them: [] };
+  for (const m of hist) if (m.captured) (m.color === myColor ? taken.you : taken.them).push(NAMES[m.captured]);
+  $("captured").innerHTML = "";
+  for (const [label, list] of [["You have taken", taken.you], ["Opponent has taken", taken.them]]) {
+    if (!list.length) continue;
+    const div = document.createElement("div");
+    div.innerHTML = `<span>${label}:</span> `;
+    div.append(list.join(", "));
+    $("captured").appendChild(div);
+  }
+}
+
+// Work out the bot's suggestion when it's your turn
+function think() {
+  suggestion = null;
+  if (!myTurn() || gameOverText()) { thinking = false; render(); return; }
   thinking = true;
   render();
-  // Let the page draw your move before the bot starts thinking
-  setTimeout(() => {
-    const bot = BOTS[document.querySelector('input[name="bot"]:checked').value];
-    const m = bot(game);
-    play(game, m);
-    lastMove = { from: m.from, to: m.to };
+  setTimeout(() => {               // let the page show "Thinking…" first
+    suggestion = BOTS[botName()](game);
     thinking = false;
     render();
-  }, 60);
+  }, 30);
 }
 
-document.getElementById("newGame").addEventListener("click", () => {
+$("moveForm").addEventListener("submit", e => {
+  e.preventDefault();
   if (thinking) return;
-  game.reset();
-  selected = null;
-  lastMove = null;
-  render();
+  const text = $("moveInput").value;
+  if (!text.trim()) return;
+  const m = parseMove(text);
+  if (!m) {
+    $("error").textContent = `"${text.trim()}" isn't a legal move for ${game.turn() === "w" ? "White" : "Black"} right now.`;
+    return;
+  }
+  $("moveInput").value = "";
+  think();
+  $("moveInput").focus();
 });
 
-render();
+$("playSuggestion").addEventListener("click", () => {
+  if (!suggestion || thinking) return;
+  play(game, suggestion);
+  think();
+  $("moveInput").focus();
+});
+
+$("undoBtn").addEventListener("click", () => {
+  if (thinking) return;
+  game.undo();
+  think();
+});
+
+function newGame() {
+  if (thinking) return;
+  game.reset();
+  myColor = document.querySelector('input[name="color"]:checked').value;
+  think();
+  $("moveInput").focus();
+}
+$("newGame").addEventListener("click", newGame);
+$("colorChoice").addEventListener("change", newGame);
+document.querySelectorAll('input[name="bot"]').forEach(r => r.addEventListener("change", think));
+
+think();
 </script>
 </body>
 </html>
