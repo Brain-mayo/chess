@@ -1,0 +1,398 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chess Bot</title>
+<style>
+  :root {
+    --bg: #f4f1ea;
+    --ink: #2b2622;
+    --muted: #7a7068;
+    --light: #eedcb3;
+    --dark: #b58863;
+    --accent: #3f6e4f;
+    --sel: #f5d76e;
+    --last: rgba(155, 199, 0, 0.45);
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    background: var(--bg);
+    color: var(--ink);
+    font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    display: flex;
+    justify-content: center;
+    padding: 24px 16px;
+  }
+  main { width: 100%; max-width: 980px; }
+  h1 { margin: 0 0 4px; font-size: 28px; }
+  .sub { margin: 0 0 20px; color: var(--muted); }
+  .layout { display: flex; gap: 28px; flex-wrap: wrap; align-items: flex-start; }
+
+  .board {
+    width: min(92vw, 560px);
+    aspect-ratio: 1;
+    display: grid;
+    grid-template-columns: repeat(8, 1fr);
+    border: 6px solid #5c4433;
+    border-radius: 4px;
+    box-shadow: 0 8px 24px rgba(0,0,0,.18);
+    user-select: none;
+  }
+  .sq {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: min(9vw, 54px);
+    line-height: 1;
+    cursor: pointer;
+  }
+  .sq.light { background: var(--light); }
+  .sq.dark  { background: var(--dark); }
+  .sq.last::before { content: ""; position: absolute; inset: 0; background: var(--last); }
+  .sq.sel::before  { content: ""; position: absolute; inset: 0; background: var(--sel); opacity: .8; }
+  .sq.check::before { content: ""; position: absolute; inset: 0;
+    background: radial-gradient(circle, rgba(220,30,30,.85) 0%, rgba(220,30,30,0) 70%); }
+  .sq.target::after {
+    content: ""; position: absolute; width: 30%; height: 30%;
+    border-radius: 50%; background: rgba(0,0,0,.22);
+  }
+  .sq.target.capture::after {
+    width: 88%; height: 88%; background: none;
+    border: 5px solid rgba(0,0,0,.22);
+  }
+  .piece { position: relative; z-index: 1; font-variant-emoji: text; }
+  .piece.w { color: #fff; text-shadow: 0 0 2px #000, 0 0 1px #000, 0 1px 1px #000; }
+  .piece.b { color: #1d1a17; text-shadow: 0 0 1px rgba(255,255,255,.4); }
+  .coord { position: absolute; font-size: 11px; font-weight: 600; opacity: .75; z-index: 1; }
+  .coord.file { right: 4px; bottom: 2px; }
+  .coord.rank { left: 4px; top: 2px; }
+  .sq.light .coord { color: var(--dark); }
+  .sq.dark .coord { color: var(--light); }
+
+  .panel { flex: 1; min-width: 260px; }
+  .card {
+    background: #fff; border-radius: 10px; padding: 16px 18px;
+    box-shadow: 0 1px 4px rgba(0,0,0,.08); margin-bottom: 16px;
+  }
+  .card h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em;
+    color: var(--muted); margin: 0 0 10px; }
+  .bots { display: flex; flex-direction: column; gap: 8px; }
+  .bots label {
+    display: flex; gap: 10px; align-items: flex-start; padding: 8px 10px;
+    border: 1px solid #e4ddd2; border-radius: 8px; cursor: pointer;
+  }
+  .bots label:has(input:checked) { border-color: var(--accent); background: #eef5f0; }
+  .bots input { margin-top: 4px; accent-color: var(--accent); }
+  .bots small { display: block; color: var(--muted); }
+  button {
+    font: inherit; font-weight: 600; padding: 10px 16px; border-radius: 8px;
+    border: none; background: var(--accent); color: #fff; cursor: pointer; width: 100%;
+  }
+  button:hover { filter: brightness(1.08); }
+  #status { font-size: 18px; font-weight: 600; margin: 0; }
+  #status.thinking::after { content: " …"; }
+  #moves {
+    margin: 0; padding: 0; list-style: none; max-height: 220px; overflow-y: auto;
+    font-variant-numeric: tabular-nums; columns: 2;
+  }
+  #moves li { padding: 1px 0; }
+  #moves .n { color: var(--muted); display: inline-block; width: 2.2em; }
+  .note { font-size: 13px; color: var(--muted); margin: 8px 0 0; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Chess Bot</h1>
+  <p class="sub">You play White. Click a piece, then click where it should go.</p>
+
+  <div class="layout">
+    <div id="board" class="board" aria-label="Chess board"></div>
+
+    <div class="panel">
+      <div class="card">
+        <p id="status">Your move</p>
+      </div>
+
+      <div class="card">
+        <h2>Opponent</h2>
+        <div class="bots">
+          <label><input type="radio" name="bot" value="random">
+            <span>Random bot<small>Plays any legal move.</small></span></label>
+          <label><input type="radio" name="bot" value="greedy">
+            <span>Greedy bot<small>Grabs checkmates, captures and promotions.</small></span></label>
+          <label><input type="radio" name="bot" value="minimax" checked>
+            <span>Minimax bot<small>Looks 3 moves ahead.</small></span></label>
+        </div>
+        <p class="note">You can switch bots in the middle of a game.</p>
+      </div>
+
+      <div class="card">
+        <button id="newGame">New game</button>
+      </div>
+
+      <div class="card">
+        <h2>Moves</h2>
+        <ol id="moves"></ol>
+      </div>
+    </div>
+  </div>
+</main>
+
+<script type="module">
+import { Chess } from "https://cdn.jsdelivr.net/npm/chess.js@1.4.0/+esm";
+
+// ---------------- The three bots (ported from chess_bot.py) ----------------
+
+// How much each piece is worth (the king gets 0 because it can't be captured)
+const PIECE_VALUES = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 0 };
+
+function shuffle(arr) {
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+  return arr;
+}
+
+const play = (game, m) => game.move({ from: m.from, to: m.to, promotion: m.promotion });
+
+// Level 1: the random bot
+function randomMove(game) {
+  const moves = game.moves({ verbose: true });
+  return moves[Math.floor(Math.random() * moves.length)];
+}
+
+// Level 2: the greedy bot
+function moveScore(game, m) {
+  let score = 0;
+  play(game, m);                                   // try the move
+  if (game.isCheckmate()) score += 1000;           // checkmate beats everything
+  game.undo();                                     // undo it
+  if (m.captured) score += PIECE_VALUES[m.captured];   // includes en passant
+  if (m.promotion) score += PIECE_VALUES[m.promotion];
+  return score;
+}
+
+function greedyMove(game) {
+  const moves = shuffle(game.moves({ verbose: true }));  // ties broken randomly
+  let best = moves[0], bestScore = -Infinity;
+  for (const m of moves) {
+    const s = moveScore(game, m);
+    if (s > bestScore) { bestScore = s; best = m; }
+  }
+  return best;
+}
+
+// Level 3: the minimax bot
+// The search uses chess.js's internal move functions (_moves, _makeMove,
+// _undoMove). The public ones also build move notation for every move, which
+// made each bot move take about 20 seconds. chess.js is pinned to 1.4.0 above
+// so these internals can't change under us.
+
+// Scores the board from White's point of view: positive is good for White.
+function evaluate(game, moves) {
+  if (moves.length === 0) {
+    if (game.inCheck()) return game.turn() === "w" ? -10000 : 10000;  // checkmate
+    return 0;                                                        // stalemate
+  }
+  let score = 0;
+  for (const piece of game._board) {
+    if (!piece) continue;
+    const v = PIECE_VALUES[piece.type];
+    score += piece.color === "w" ? v : -v;
+  }
+  return score;
+}
+
+// Same answer as plain minimax in the Python version, but alpha-beta pruning
+// skips branches that can't change the result, so it runs much faster.
+function minimax(game, depth, maximizing, alpha, beta) {
+  const moves = game._moves({ legal: true });
+  if (depth === 0 || moves.length === 0) return evaluate(game, moves);
+
+  // Look at captures first: it makes the pruning work better
+  moves.sort((a, b) => (b.captured ? 1 : 0) - (a.captured ? 1 : 0));
+
+  if (maximizing) {
+    let best = -Infinity;
+    for (const m of moves) {
+      game._makeMove(m);
+      best = Math.max(best, minimax(game, depth - 1, false, alpha, beta));
+      game._undoMove();
+      alpha = Math.max(alpha, best);
+      if (alpha >= beta) break;
+    }
+    return best;
+  } else {
+    let best = Infinity;
+    for (const m of moves) {
+      game._makeMove(m);
+      best = Math.min(best, minimax(game, depth - 1, true, alpha, beta));
+      game._undoMove();
+      beta = Math.min(beta, best);
+      if (alpha >= beta) break;
+    }
+    return best;
+  }
+}
+
+function minimaxMove(game, depth = 3) {
+  const whiteToMove = game.turn() === "w";
+  const moves = shuffle(game.moves({ verbose: true }));  // variety when moves are equally good
+  let bestMove = moves[0];
+  let bestScore = whiteToMove ? -Infinity : Infinity;
+  for (const m of moves) {
+    play(game, m);
+    const score = minimax(game, depth - 1, !whiteToMove, -Infinity, Infinity);
+    game.undo();
+    if (whiteToMove ? score > bestScore : score < bestScore) {
+      bestScore = score; bestMove = m;
+    }
+  }
+  return bestMove;
+}
+
+const BOTS = { random: randomMove, greedy: greedyMove, minimax: minimaxMove };
+
+// ---------------- The board on screen ----------------
+
+const GLYPHS = { k: "♚", q: "♛", r: "♜", b: "♝", n: "♞", p: "♟" };
+const FILES = "abcdefgh";
+
+const game = new Chess();
+const boardEl = document.getElementById("board");
+const statusEl = document.getElementById("status");
+const movesEl = document.getElementById("moves");
+
+let selected = null;      // square of the piece the player picked
+let lastMove = null;      // { from, to } to highlight
+let thinking = false;
+
+function render() {
+  const grid = game.board();                       // rank 8 first, file a first
+  const targets = selected
+    ? game.moves({ square: selected, verbose: true })
+    : [];
+  const checkSquare = game.inCheck() ? findKing(game.turn()) : null;
+
+  boardEl.innerHTML = "";
+  for (let r = 0; r < 8; r++) {
+    for (let f = 0; f < 8; f++) {
+      const sq = FILES[f] + (8 - r);
+      const el = document.createElement("div");
+      el.className = "sq " + ((r + f) % 2 === 0 ? "light" : "dark");
+      el.dataset.square = sq;
+
+      if (lastMove && (sq === lastMove.from || sq === lastMove.to)) el.classList.add("last");
+      if (sq === selected) el.classList.add("sel");
+      if (sq === checkSquare) el.classList.add("check");
+      const t = targets.find(m => m.to === sq);
+      if (t) el.classList.add("target", ...(t.captured ? ["capture"] : []));
+
+      const piece = grid[r][f];
+      if (piece) {
+        const p = document.createElement("span");
+        p.className = "piece " + piece.color;
+        p.textContent = GLYPHS[piece.type] + "︎";
+        el.appendChild(p);
+      }
+      if (f === 0) el.insertAdjacentHTML("beforeend", `<span class="coord rank">${8 - r}</span>`);
+      if (r === 7) el.insertAdjacentHTML("beforeend", `<span class="coord file">${FILES[f]}</span>`);
+      boardEl.appendChild(el);
+    }
+  }
+  renderMoves();
+  renderStatus();
+}
+
+function findKing(color) {
+  for (const row of game.board())
+    for (const p of row)
+      if (p && p.type === "k" && p.color === color) return p.square;
+  return null;
+}
+
+function renderMoves() {
+  const hist = game.history();
+  movesEl.innerHTML = "";
+  for (let i = 0; i < hist.length; i += 2) {
+    const li = document.createElement("li");
+    li.innerHTML = `<span class="n">${i / 2 + 1}.</span>${hist[i]} ${hist[i + 1] ?? ""}`;
+    movesEl.appendChild(li);
+  }
+  movesEl.scrollTop = movesEl.scrollHeight;
+}
+
+function renderStatus() {
+  statusEl.classList.toggle("thinking", thinking);
+  if (game.isCheckmate()) {
+    statusEl.textContent = game.turn() === "w" ? "Checkmate. The bot wins." : "Checkmate! You win.";
+  } else if (game.isStalemate()) {
+    statusEl.textContent = "Stalemate. It's a draw.";
+  } else if (game.isInsufficientMaterial()) {
+    statusEl.textContent = "Draw: not enough pieces left to checkmate.";
+  } else if (game.isThreefoldRepetition()) {
+    statusEl.textContent = "Draw by repetition.";
+  } else if (game.isDraw()) {
+    statusEl.textContent = "Draw (50-move rule).";
+  } else if (thinking) {
+    statusEl.textContent = "Bot is thinking";
+  } else {
+    statusEl.textContent = game.inCheck() ? "You're in check. Your move." : "Your move";
+  }
+}
+
+boardEl.addEventListener("click", e => {
+  const sqEl = e.target.closest(".sq");
+  if (!sqEl || thinking || game.isGameOver() || game.turn() !== "w") return;
+  const sq = sqEl.dataset.square;
+  const piece = game.get(sq);
+
+  if (selected) {
+    const legal = game.moves({ square: selected, verbose: true }).filter(m => m.to === sq);
+    if (legal.length) {
+      // Pawns that reach the last rank always become a queen
+      const m = legal.find(x => x.promotion === "q") ?? legal[0];
+      play(game, m);
+      lastMove = { from: m.from, to: m.to };
+      selected = null;
+      render();
+      botTurn();
+      return;
+    }
+  }
+  selected = piece && piece.color === "w" && sq !== selected ? sq : null;
+  render();
+});
+
+function botTurn() {
+  if (game.isGameOver()) return;
+  thinking = true;
+  render();
+  // Let the page draw your move before the bot starts thinking
+  setTimeout(() => {
+    const bot = BOTS[document.querySelector('input[name="bot"]:checked').value];
+    const m = bot(game);
+    play(game, m);
+    lastMove = { from: m.from, to: m.to };
+    thinking = false;
+    render();
+  }, 60);
+}
+
+document.getElementById("newGame").addEventListener("click", () => {
+  if (thinking) return;
+  game.reset();
+  selected = null;
+  lastMove = null;
+  render();
+});
+
+render();
+</script>
+</body>
+</html>

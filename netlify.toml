@@ -1,0 +1,4 @@
+# Netlify publishes the web version of the chess bot from the web/ folder.
+# There is nothing to build: it's a single HTML page.
+[build]
+  publish = "web"
