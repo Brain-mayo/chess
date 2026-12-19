@@ -75,7 +75,8 @@
   #moves .n { color: var(--muted); width: 2.2em; flex-shrink: 0; font-variant-numeric: tabular-nums; }
   #moves .who { width: 6.5em; flex-shrink: 0; font-weight: 600; }
   #moves .who.you { color: var(--accent); }
-  #moves .san { margin-left: auto; color: var(--muted); font-family: ui-monospace, Consolas, monospace; }
+  #moves .mv { font-weight: 600; }
+  #headline.big { font-size: 44px; letter-spacing: .02em; }
   #empty { color: var(--muted); margin: 0; }
   .captured { display: flex; flex-direction: column; gap: 4px; margin-top: 12px; font-size: 14px; }
   .captured span { color: var(--muted); }
@@ -252,21 +253,24 @@ function minimaxMove(game, depth = 3) {
 
 const BOTS = { random: randomMove, greedy: greedyMove, minimax: minimaxMove };
 
-// ---------------- Describing moves in plain words ----------------
+// ---------------- Writing moves short ----------------
 
 const NAMES = { p: "pawn", n: "knight", b: "bishop", r: "rook", q: "queen", k: "king" };
-const cap = s => s[0].toUpperCase() + s.slice(1);
 
-function describe(m) {
-  if (m.flags.includes("k")) return `Castle kingside (king ${m.from} → ${m.to})`;
-  if (m.flags.includes("q")) return `Castle queenside (king ${m.from} → ${m.to})`;
-  let text = `${cap(NAMES[m.piece])} ${m.from} → ${m.to}`;
-  if (m.captured) text += `, takes ${NAMES[m.captured]}`;
-  if (m.flags.includes("e")) text += " (en passant)";
-  if (m.promotion) text += `, becomes a ${NAMES[m.promotion]}`;
-  if (m.san.endsWith("#")) text += ", checkmate!";
-  else if (m.san.endsWith("+")) text += ", check";
-  return text;
+// Piece letter + the square it moves to: Pb3, Nf3, Qxf7+, O-O.
+// Same as chess notation, except pawn moves also get a P. When two pawns
+// could make the same capture, the file it comes from is added (Pexd5).
+function short(m) {
+  if (m.piece !== "p") return m.san;
+  const check = m.san.match(/[+#]$/)?.[0] ?? "";
+  const promo = m.promotion ? "=" + m.promotion.toUpperCase() : "";
+  let from = "";
+  if (m.captured) {
+    const rivals = new Chess(m.before).moves({ verbose: true })
+      .filter(x => x.piece === "p" && x.captured && x.to === m.to && x.from !== m.from);
+    if (rivals.length) from = m.from[0];
+  }
+  return "P" + from + (m.captured ? "x" : "") + m.to + promo + check;
 }
 
 // ---------------- The page ----------------
@@ -280,10 +284,14 @@ let thinking = false;
 const myTurn = () => game.turn() === myColor;
 const botName = () => document.querySelector('input[name="bot"]:checked').value;
 
-// Accepts e5, Nf3, nf3, O-O, 0-0, e7e5, e7-e5, e7e8q
+// Accepts Pb3, Pxd5, e5, Nf3, nf3, O-O, 0-0, e7e5, e7-e5, e7e8q
 function parseMove(text) {
   const t = text.trim().replace(/0/g, "O");
   if (!t) return null;
+  // The short style this page shows (Pb3, Pxd5, Nf3)
+  const bare = s => s.replace(/[+#!?]/g, "");
+  const match = game.moves({ verbose: true }).find(m => bare(short(m)) === bare(t));
+  if (match) return play(game, match);
   const coords = t.match(/^([a-h][1-8])\s*-?\s*([a-h][1-8])\s*=?([qrbn])?$/i);
   const tries = [];
   if (coords) tries.push({ from: coords[1].toLowerCase(), to: coords[2].toLowerCase(),
@@ -309,6 +317,7 @@ function render() {
   const over = gameOverText();
   const card = $("mainCard");
   card.className = "card " + (over ? "over-card" : myTurn() ? "you-card" : "them-card");
+  $("headline").classList.toggle("big", !over && myTurn() && !thinking);
   $("error").textContent = "";
 
   if (over) {
@@ -321,8 +330,8 @@ function render() {
       $("headline").textContent = "Thinking…";
       $("detail").textContent = "";
     } else {
-      $("headline").textContent = describe(suggestion);
-      $("detail").textContent = `In chess notation: ${suggestion.san}`;
+      $("headline").textContent = short(suggestion);
+      $("detail").textContent = "";
     }
   } else {
     $("turn").textContent = "Opponent's move";
@@ -333,9 +342,9 @@ function render() {
   $("suggestRow").style.display = !over && myTurn() ? "" : "none";
   $("playSuggestion").disabled = thinking;
   $("moveForm").style.display = over ? "none" : "";
-  $("moveInput").placeholder = myTurn() ? "Played something else? Type it here" : "e.g. e5, Nf6, O-O or e7e5";
+  $("moveInput").placeholder = myTurn() ? "Played something else? Type it here" : "e.g. Pe5, Nf6, O-O";
   $("inputHint").textContent = over ? "" :
-    "Type moves like e4, Nf3, Bxc4, O-O, or from-square and to-square like g1f3.";
+    "Type moves like Pe4, Nf3, Bxc4, O-O (the P is optional), or squares like g1f3.";
   $("undoBtn").disabled = game.history().length === 0 || thinking;
 
   renderMoves();
@@ -350,9 +359,8 @@ function renderMoves() {
     const li = document.createElement("li");
     li.innerHTML = `<span class="n">${Math.floor(i / 2) + 1}.</span>` +
       `<span class="who ${mine ? "you" : ""}">${mine ? "You" : "Opponent"}</span>` +
-      `<span></span><span class="san"></span>`;
-    li.children[2].textContent = describe(m);
-    li.children[3].textContent = m.san;
+      `<span class="mv"></span>`;
+    li.children[2].textContent = short(m);
     $("moves").appendChild(li);
   });
 
