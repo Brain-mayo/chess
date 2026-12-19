@@ -286,11 +286,15 @@ const botName = () => document.querySelector('input[name="bot"]:checked').value;
 
 // Accepts Pb3, Pxd5, e5, Nf3, nf3, O-O, 0-0, e7e5, e7-e5, e7e8q
 function parseMove(text) {
-  const t = text.trim().replace(/0/g, "O");
+  let t = text.trim();
   if (!t) return null;
-  // The short style this page shows (Pb3, Pxd5, Nf3)
+  if (/^[0o]-[0o](-[0o])?[+#]?$/i.test(t)) t = t.replace(/[0o]/gi, "O");   // 0-0, o-o -> O-O
+  // The short style this page shows (Pb3, Pxd5, Nf3), and castling typed
+  // as the king's move (Kg1, Kc8)
   const bare = s => s.replace(/[+#!?]/g, "");
-  const match = game.moves({ verbose: true }).find(m => bare(short(m)) === bare(t));
+  const match = game.moves({ verbose: true }).find(m =>
+    bare(short(m)) === bare(t) ||
+    (/[kq]/.test(m.flags) && bare(t).toUpperCase() === "K" + m.to.toUpperCase()));
   if (match) return play(game, match);
   const coords = t.match(/^([a-h][1-8])\s*-?\s*([a-h][1-8])\s*=?([qrbn])?$/i);
   const tries = [];
